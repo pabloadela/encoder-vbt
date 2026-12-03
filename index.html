@@ -52,6 +52,8 @@ input[type=number]{width:110px}
 .big .lab{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
 .big .num{font-family:var(--display);font-weight:700;font-size:clamp(84px,18vw,150px);line-height:.9;font-variant-numeric:tabular-nums}
 .big .unit{font-family:var(--display);font-size:28px;color:var(--muted);margin-left:6px}
+.second{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin-top:8px;padding-top:10px;border-top:1px solid var(--line);font-size:15px;color:var(--muted)}
+.second b{font-family:var(--display);font-size:40px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums;line-height:1}
 .zone{font-family:var(--display);font-size:22px;font-weight:600;letter-spacing:.03em}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
@@ -122,6 +124,7 @@ section[hidden]{display:none!important}
         <span class="lab">Velocidad media · última repetición</span>
         <div><span class="num" id="vNow">0.00</span><span class="unit">m/s</span></div>
         <div class="zone" id="zone">Hacé una repetición</div>
+        <div class="second" id="second" hidden></div>
       </div>
       <div class="stats">
         <div class="stat"><span>Repeticiones</span><b id="sReps">0</b></div>
@@ -382,7 +385,18 @@ function addRep2(r){
   if(!(r.mean>0.02&&r.mean<5))return;
   r._k=++k2;reps2.push(r);if(reps2.length>200)reps2.shift();pair();renderSet();
 }
+function renderSecond(){
+  const el=$("second");el.hidden=!cmpOn;if(!cmpOn)return;el.textContent="";
+  const last=reps[reps.length-1],l2=reps2[reps2.length-1];
+  const lab=document.createElement("span");lab.textContent=sName(0)+" (arriba) · "+sName(1)+":";
+  const b=document.createElement("b");b.textContent=last&&last.b?last.b.mean.toFixed(2):l2?l2.mean.toFixed(2):"–";
+  const u=document.createElement("span");u.textContent="m/s";
+  el.append(lab,b,u);
+  if(last&&last.b){const d=(last.b.mean-last.mean)/last.mean*100;const dd=document.createElement("span");dd.textContent="diferencia "+(d>=0?"+":"")+d.toFixed(1)+"%";el.appendChild(dd)}
+  else if(!sensors[1].connected&&!isExample){const w=document.createElement("span");w.textContent="(sensor 2 sin conectar)";el.appendChild(w)}
+}
 function renderCmp(){
+  renderSecond();
   const box=$("cmpBox");box.hidden=!cmpOn;if(!cmpOn)return;
   $("cmpH1").textContent=sName(0)+" m/s";$("cmpH2").textContent=sName(1)+" m/s";
   const tb=$("cmpRows");tb.textContent="";const ds=[];
