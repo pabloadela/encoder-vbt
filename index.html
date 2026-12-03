@@ -110,6 +110,8 @@ section[hidden]{display:none!important}
       <label>Atleta<select id="who"></select></label>
       <label>Ejercicio<select id="ex"></select></label>
       <label>Carga (kg)<input id="kg" type="number" inputmode="decimal" min="0" step="2.5" value="80"></label>
+      <label>Objetivo mín m/s<input id="zMin" type="number" inputmode="decimal" min="0" step="0.05"></label>
+      <label>Objetivo máx m/s<input id="zMax" type="number" inputmode="decimal" min="0" step="0.05"></label>
       <label>Cortar serie al perder (%)<input id="lossMax" type="number" inputmode="numeric" min="5" max="50" step="5" value="20"></label>
     </div>
     <div class="refbar" id="refbar"></div>
@@ -137,6 +139,7 @@ section[hidden]{display:none!important}
       <button class="btn" id="newSet">Nueva serie</button>
       <button class="btn" id="undo">Borrar última rep</button>
       <button class="btn" id="sim">Simular repetición</button>
+      <button class="btn" id="snd">🔊 Sonido: sí</button>
     </div>
 
     <div class="tbl">
@@ -309,7 +312,9 @@ function zoneOf(v,e){
 function renderRef(){
   const e=curEx(),rb=$("refbar");rb.textContent="";
   const add=(lab,val)=>{const s=document.createElement("span");s.append(lab+" ");const b=document.createElement("b");b.textContent=val;s.appendChild(b);rb.appendChild(s)};
-  add("Zona objetivo:",(e.min!=null?e.min.toFixed(2):"–")+"–"+(e.max!=null?e.max.toFixed(2):"–")+" m/s");
+  if(document.activeElement!==$("zMin"))$("zMin").value=e.min!=null?e.min:"";
+  if(document.activeElement!==$("zMax"))$("zMax").value=e.max!=null?e.max:"";
+  add("Pitidos:","1 agudo = en objetivo · 2 agudos = más rápida · 1 grave largo = por debajo · 3 graves = cortá la serie");
   if(e.v1rm!=null)add("· Velocidad al RM:",e.v1rm.toFixed(2)+" m/s");
   const last=reps[reps.length-1];
   if(last&&!isExample){const p=pctRM(e,last.mean),kg=+$("kg").value;if(p!=null&&p>30&&p<=100){add("· Estimado:",Math.round(p)+"% del RM"+(kg?" → RM ≈ "+Math.round(kg/(p/100))+" kg":""))}}
@@ -352,7 +357,20 @@ function drawBars(lim){
   const ln=document.createElementNS(ns,"line");ln.setAttribute("x1",34);ln.setAttribute("x2",W);ln.setAttribute("y1",y(thr));ln.setAttribute("y2",y(thr));ln.setAttribute("stroke","#ff5d5d");ln.setAttribute("stroke-dasharray","6 5");svg.appendChild(ln);
 }
 
-let audio;function beep(f,ms){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;g.gain.value=.15;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+ms/1000)}catch(e){}}
+let audio,soundOn=store.get("vbt.snd",true);
+function unlockAudio(){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==="suspended")audio.resume();const o=audio.createOscillator(),g=audio.createGain();g.gain.value=0;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+0.01)}catch(e){}}
+document.addEventListener("pointerdown",unlockAudio);
+function tone(f,ms,at){try{const t=audio.currentTime+(at||0)/1000,o=audio.createOscillator(),g=audio.createGain();o.type="square";o.frequency.value=f;g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+ms/1000);o.connect(g);g.connect(audio.destination);o.start(t);o.stop(t+ms/1000+.02)}catch(e){}}
+function beep(kind){
+  if(!soundOn)return;try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==="suspended")audio.resume()}catch(e){return}
+  if(kind==="ok")tone(1320,160);
+  else if(kind==="fast"){tone(1320,110);tone(1760,110,170)}
+  else if(kind==="slow")tone(330,650);
+  else if(kind==="stop"){tone(260,220);tone(260,220,300);tone(260,220,600)}
+}
+$("snd").onclick=()=>{soundOn=!soundOn;store.set("vbt.snd",soundOn);$("snd").textContent=soundOn?"🔊 Sonido: sí":"🔇 Sonido: no";if(soundOn)beep("ok")};
+$("snd").textContent=soundOn?"🔊 Sonido: sí":"🔇 Sonido: no";
+["zMin","zMax"].forEach(id=>$(id).addEventListener("change",()=>{const e=curEx(),v=parseFloat($(id).value);e[id==="zMin"?"min":"max"]=isNaN(v)?null:v;saveExs();renderSet()}));
 let reps2=[];
 function pair(){
   const used=new Set(reps.filter(r=>r.b).map(r=>r.b._k));
@@ -380,7 +398,11 @@ function addRep(r){
   if(r.t==null)r.t=performance.now()/1000;
   reps.push(r);pair();renderSet();
   const lim=+$("lossMax").value||20;
-  if(reps.length>1&&lossOf(r)>=lim){beep(440,350)}else beep(880,90);
+  const e=curEx();
+  if(reps.length>1&&lossOf(r)>=lim)beep("stop");
+  else if(e.min!=null&&r.mean<e.min)beep("slow");
+  else if(e.max!=null&&r.mean>e.max)beep("fast");
+  else beep("ok");
 }
 $("newSet").onclick=()=>{reps=[];reps2=[];isExample=false;renderSet()};
 $("undo").onclick=()=>{if(isExample){reps=[];isExample=false}else reps.pop();renderSet()};
