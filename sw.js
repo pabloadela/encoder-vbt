@@ -1,5 +1,5 @@
 // Network first, cache fallback: the app keeps opening without internet once loaded.
-const C='encoder-vbt-v2';
+const C='encoder-vbt-v3';
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(['./','index.html'])));self.skipWaiting()});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;

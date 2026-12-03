@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+<meta name="theme-color" content="#000000">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html,body{background:#000}body{margin:0}[hidden]{display:none!important}</style>
 </head>
 <body>
 <title>Encoder VBT</title>
@@ -12,10 +13,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
-/* Layout: one-column gym display — big live readout on top, rep bars + table below, tabs for history and sensor setup. Deliberately single dark theme (reads well across a gym). */
+/* Layout: one-column gym display, big live readout on top. Black / white / yellow, like plate paint and gym signage; single dark theme on purpose. */
 :root{
-  --bg:#0d1114; --panel:#151b20; --line:#25303a; --fg:#e8eef2; --muted:#8597a6;
-  --accent:#3fd0c9; --good:#5ad17a; --warn:#f2b33d; --bad:#ff5d5d;
+  --bg:#000000; --panel:#111111; --line:#2b2b2b; --fg:#ffffff; --muted:#9c9c9c;
+  --accent:#ffd60a; --good:#ffd60a; --warn:#ff4d4d; --bad:#ff4d4d;
   --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
   --body:"Inter",system-ui,-apple-system,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
@@ -32,13 +33,13 @@ h2{font-family:var(--display);font-weight:600;font-size:20px;letter-spacing:.04e
 .chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);font-size:13px;color:var(--muted)}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
 .chip.on .dot{background:var(--good);box-shadow:0 0 8px var(--good)}
-.chip.demo .dot{background:var(--warn)}
+.chip.demo .dot{background:var(--muted)}
 nav{display:flex;gap:4px;border-bottom:1px solid var(--line)}
 nav button{background:none;border:0;color:var(--muted);font:600 17px var(--display);letter-spacing:.05em;text-transform:uppercase;padding:10px 14px;border-bottom:3px solid transparent;cursor:pointer}
 nav button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
 button{font-family:var(--body)}
 .btn{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer;min-height:48px}
-.btn.primary{background:var(--accent);color:#04201f;border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:#000000;border-color:var(--accent)}
 .btn.danger{color:var(--bad)}
 .btn:focus-visible,nav button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
@@ -74,7 +75,7 @@ td.loss-bad{color:var(--bad);font-weight:600}
 .muted{color:var(--muted)}
 .mini{display:flex;gap:3px;align-items:end;height:36px}
 .mini i{display:block;width:10px;background:var(--accent);border-radius:2px 2px 0 0}
-.log{font-family:var(--mono);font-size:12px;background:#080b0d;border:1px solid var(--line);border-radius:10px;padding:10px;height:260px;overflow:auto;white-space:pre;min-width:0}
+.log{font-family:var(--mono);font-size:12px;background:#0a0a0a;border:1px solid var(--line);border-radius:10px;padding:10px;height:260px;overflow:auto;white-space:pre;min-width:0}
 .help{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;max-width:70ch}
 .help ol{padding-left:20px;margin:6px 0}
 .help li{margin:4px 0}
@@ -305,9 +306,9 @@ function pctRM(e,v){
 }
 function zoneOf(v,e){
   e=e||curEx();
-  if(e.min!=null&&v<e.min)return["Más lenta que la zona: bajá carga","var(--warn)","#f2b33d"];
-  if(e.max!=null&&v>e.max)return["Más rápida que la zona: podés subir carga","var(--accent)","#3fd0c9"];
-  return["En zona","var(--good)","#5ad17a"];
+  if(e.min!=null&&v<e.min)return["Más lenta que el objetivo: bajá carga","var(--warn)","#ff4d4d"];
+  if(e.max!=null&&v>e.max)return["Más rápida que el objetivo: podés subir carga","var(--fg)","#ffffff"];
+  return["En objetivo","var(--good)","#ffd60a"];
 }
 function renderRef(){
   const e=curEx(),rb=$("refbar");rb.textContent="";
@@ -345,16 +346,16 @@ function renderSet(){
 function drawBars(lim){
   const svg=$("bars"),W=600,H=200,pad=24,ns="http://www.w3.org/2000/svg";svg.textContent="";
   const max=Math.max(1.2,...reps.map(r=>r.mean))*1.1,y=v=>H-pad-(v/max)*(H-pad*2);
-  for(let g=0.25;g<max;g+=0.25){const ln=document.createElementNS(ns,"line");ln.setAttribute("x1",34);ln.setAttribute("x2",W);ln.setAttribute("y1",y(g));ln.setAttribute("y2",y(g));ln.setAttribute("stroke","#25303a");svg.appendChild(ln);
-    const t=document.createElementNS(ns,"text");t.setAttribute("x",0);t.setAttribute("y",y(g)+4);t.setAttribute("fill","#8597a6");t.setAttribute("font-size","11");t.textContent=g.toFixed(2);svg.appendChild(t)}
-  const e=curEx();if(e.min!=null&&e.max!=null){const zb=document.createElementNS(ns,"rect");zb.setAttribute("x",34);zb.setAttribute("width",W-34);zb.setAttribute("y",y(Math.min(e.max,max)));zb.setAttribute("height",Math.max(0,y(e.min)-y(Math.min(e.max,max))));zb.setAttribute("fill","rgba(90,209,122,.10)");svg.appendChild(zb)}
+  for(let g=0.25;g<max;g+=0.25){const ln=document.createElementNS(ns,"line");ln.setAttribute("x1",34);ln.setAttribute("x2",W);ln.setAttribute("y1",y(g));ln.setAttribute("y2",y(g));ln.setAttribute("stroke","#2b2b2b");svg.appendChild(ln);
+    const t=document.createElementNS(ns,"text");t.setAttribute("x",0);t.setAttribute("y",y(g)+4);t.setAttribute("fill","#9c9c9c");t.setAttribute("font-size","11");t.textContent=g.toFixed(2);svg.appendChild(t)}
+  const e=curEx();if(e.min!=null&&e.max!=null){const zb=document.createElementNS(ns,"rect");zb.setAttribute("x",34);zb.setAttribute("width",W-34);zb.setAttribute("y",y(Math.min(e.max,max)));zb.setAttribute("height",Math.max(0,y(e.min)-y(Math.min(e.max,max))));zb.setAttribute("fill","rgba(255,214,10,.10)");svg.appendChild(zb)}
   if(!reps.length)return;
   const b=best(),thr=b*(1-lim/100);
   const n=Math.max(reps.length,8),bw=(W-40)/n;
   reps.forEach((r,i)=>{const rc=document.createElementNS(ns,"rect");rc.setAttribute("x",40+i*bw+bw*.15);rc.setAttribute("width",bw*.7);rc.setAttribute("y",y(r.mean));rc.setAttribute("height",Math.max(1,H-pad-y(r.mean)));rc.setAttribute("rx",3);
-    rc.setAttribute("fill",i>0&&r.mean<=thr?"#ff5d5d":zoneOf(r.mean)[2]);svg.appendChild(rc);
-    const t=document.createElementNS(ns,"text");t.setAttribute("x",40+i*bw+bw/2);t.setAttribute("y",y(r.mean)-5);t.setAttribute("fill","#e8eef2");t.setAttribute("font-size","12");t.setAttribute("text-anchor","middle");t.textContent=r.mean.toFixed(2);svg.appendChild(t)});
-  const ln=document.createElementNS(ns,"line");ln.setAttribute("x1",34);ln.setAttribute("x2",W);ln.setAttribute("y1",y(thr));ln.setAttribute("y2",y(thr));ln.setAttribute("stroke","#ff5d5d");ln.setAttribute("stroke-dasharray","6 5");svg.appendChild(ln);
+    rc.setAttribute("fill",i>0&&r.mean<=thr?"#ff4d4d":zoneOf(r.mean)[2]);svg.appendChild(rc);
+    const t=document.createElementNS(ns,"text");t.setAttribute("x",40+i*bw+bw/2);t.setAttribute("y",y(r.mean)-5);t.setAttribute("fill","#ffffff");t.setAttribute("font-size","12");t.setAttribute("text-anchor","middle");t.textContent=r.mean.toFixed(2);svg.appendChild(t)});
+  const ln=document.createElementNS(ns,"line");ln.setAttribute("x1",34);ln.setAttribute("x2",W);ln.setAttribute("y1",y(thr));ln.setAttribute("y2",y(thr));ln.setAttribute("stroke","#ff4d4d");ln.setAttribute("stroke-dasharray","6 5");svg.appendChild(ln);
 }
 
 let audio,soundOn=store.get("vbt.snd",true);
