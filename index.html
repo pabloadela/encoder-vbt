@@ -206,7 +206,7 @@ section[hidden]{display:none!important}
       <ol>
         <li>Prendé el encoder y cerrá su app oficial (FightTech, ADR System…). Si está abierta, el sensor queda ocupado.</li>
         <li>En el iPad esta página tiene que estar abierta en la app <b>Bluefy</b> (Safari no puede usar Bluetooth desde una web).</li>
-        <li>Tocá <b>Buscar sensor</b> en el sensor 1. Para comparar dos encoders, conectá el segundo en el sensor 2.</li>
+        <li>Tocá <b>Buscar sensor</b> en el sensor 1: en la lista aparecen solo los encoders (VBT se llama <b>$ENCODE-…</b>, ADR se llama <b>AdrEncoder…</b>). Para comparar dos encoders, conectá el segundo en el sensor 2.</li>
       </ol>
       <label style="flex-direction:row;align-items:center;gap:10px;margin-top:8px;text-transform:none;letter-spacing:0;font-size:15px;color:var(--fg)"><input type="checkbox" id="cmpOn" style="width:22px;height:22px;min-height:0"> Comparar dos encoders (muestra los dos lado a lado)</label>
     </div>
@@ -493,13 +493,14 @@ function makeDet(onRep){return{inRep:false,s:[],lastT:0,lastP:null,vs:0,
 
 /* ---------- sensors (1 = principal, 2 = para comparar) ---------- */
 const FIELDS=["name","mode","ch","type","off","peak","scale","svc"];
-const DEF=[{name:"VBT",mode:"encode",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""},{name:"ADR",mode:"rep",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""}];
+const DEF=[{name:"VBT",mode:"encode",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""},{name:"ADR",mode:"adr",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""}];
 const sensors=[0,1].map(i=>{
   const legacy=i===0?{mode:store.get("vbt.cMode",null),ch:store.get("vbt.cChar",null),type:store.get("vbt.cType",null),off:store.get("vbt.cOff",null),peak:store.get("vbt.cPeak",null),scale:store.get("vbt.cScale",null),svc:store.get("vbt.cSvc",null)}:{};
   const cfg=Object.assign({},DEF[i]);Object.keys(legacy).forEach(k=>{if(legacy[k]!=null)cfg[k]=legacy[k]});
   Object.assign(cfg,store.get("vbt.s"+i,{}));
   return{i,cfg,device:null,connected:false,msg:"",chars:"",det:makeDet(r=>sensorRep(i,r))};
 });
+const showAll=[false,false];
 const saveSensor=s=>store.set("vbt.s"+s.i,s.cfg);
 let cmpOn=store.get("vbt.cmp",false);$("cmpOn").checked=cmpOn;
 $("cmpOn").addEventListener("change",()=>{cmpOn=$("cmpOn").checked;store.set("vbt.cmp",cmpOn);renderSensors();renderSet()});
@@ -510,7 +511,7 @@ function sensorRep(i,r){
   if(i===0)addRep(r);else addRep2(r);
 }
 
-const SEL_MODE=[["encode","Encoder VBT / FightTech ($ENCODE)"],["rep","Un resumen por repetición"],["vel","Velocidad continua"],["pos","Posición continua"]];
+const SEL_MODE=[["encode","Encoder VBT / FightTech ($ENCODE)"],["adr","Encoder ADR"],["rep","Un resumen por repetición"],["vel","Velocidad continua"],["pos","Posición continua"]];
 const SEL_TYPE=[["u16le","Entero 16 bits (LE)"],["i16le","Entero 16 con signo (LE)"],["u16be","Entero 16 bits (BE)"],["i16be","Entero 16 con signo (BE)"],["u32le","Entero 32 bits (LE)"],["i32le","Entero 32 con signo (LE)"],["f32le","Decimal 32 bits (LE)"],["u8","Byte"],["ascii","Texto (ej. \"0.85\")"]];
 function renderSensors(){
   const box=$("sensorCards");box.textContent="";
@@ -524,7 +525,10 @@ function renderSensors(){
     const row=document.createElement("div");row.className="row";row.style.marginTop="10px";
     const b1=document.createElement("button");b1.className="btn primary";b1.textContent="Buscar sensor";b1.onclick=()=>connect(s);
     const b2=document.createElement("button");b2.className="btn";b2.textContent="Desconectar";b2.onclick=async()=>{try{if(s.rx&&s.device&&s.device.gatt.connected){try{await sendCmd(s,0x31)}catch(e){}}s.device&&s.device.gatt.connected&&s.device.gatt.disconnect()}catch(e){}};
-    row.append(b1,b2);c.appendChild(row);
+    const allL=document.createElement("label");allL.style.cssText="flex-direction:row;align-items:center;gap:8px;text-transform:none;letter-spacing:0;font-size:14px";
+    const allC=document.createElement("input");allC.type="checkbox";allC.id="all-"+s.i;allC.checked=!!showAll[s.i];allC.style.cssText="width:20px;height:20px;min-height:0";allC.onchange=()=>{showAll[s.i]=allC.checked};
+    allL.append(allC,"Mostrar todos los aparatos Bluetooth (si tu encoder no aparece)");
+    row.append(b1,b2,allL);c.appendChild(row);
     const m=document.createElement("p");m.className="muted";m.style.margin="8px 0 0";m.textContent=s.msg;c.appendChild(m);
     const det=document.createElement("details");det.style.marginTop="10px";const sm=document.createElement("summary");sm.textContent="Lectura de datos (se ajusta una vez)";sm.style.cursor="pointer";sm.style.color="var(--muted)";det.appendChild(sm);
     const g=document.createElement("div");g.className="grid2";g.style.marginTop="10px";
@@ -577,7 +581,7 @@ $("copyLog").onclick=()=>copyText(logLines.join("\n")||"(vacío)",null,"");
 /* ---------- bluetooth ---------- */
 const full=x=>typeof x==="number"?("0000"+x.toString(16).padStart(4,"0")+"-0000-1000-8000-00805f9b34fb"):String(x).toLowerCase();
 const KNOWN=[0xffe0,0xfff0,0xffb0,0xffd0,0xfee7,0xae00,0xae30,0x181c,0x1816,0x1818,0x1826,0x180d,0xfe95,0xfeaa,0xff00,0xff10,0xffc0,
- "6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000fe59-0000-1000-8000-00805f9b34fb","0783b03e-8535-b5a0-7140-a304d2495cb7"].map(full);
+ "6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000fe59-0000-1000-8000-00805f9b34fb","0783b03e-8535-b5a0-7140-a304d2495cb7","ab0828b1-198e-4351-b779-901fa0e0371e"].map(full);
 function setStatus(){
   const on=sensors.filter(s=>s.connected);
   if(!on.length){$("status").className="chip demo";$("statusTxt").textContent="Modo prueba (sin sensor)";return}
@@ -591,11 +595,14 @@ async function connect(s){
   try{
     s.msg="Buscando…";renderSensors();
     let dev;
-    try{dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:svcList(s)})}
+    const NUS="6e400001-b5a3-f393-e0a9-e50e24dcca9e",ADRS="ab0828b1-198e-4351-b779-901fa0e0371e";
+    const filtered=!showAll[s.i];
+    const opts=filtered?{filters:[{namePrefix:"$ENCODE"},{namePrefix:"AdrEncoder"},{services:[NUS]},{services:[ADRS]}],optionalServices:svcList(s)}:{acceptAllDevices:true,optionalServices:svcList(s)};
+    try{dev=await navigator.bluetooth.requestDevice(opts)}
     catch(e){
       if(e&&e.name==="NotFoundError")throw e;
       log(tag+" búsqueda con lista de servicios falló ("+errTxt(e)+"), pruebo sin lista");
-      dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true});
+      dev=await navigator.bluetooth.requestDevice(filtered?{filters:[{namePrefix:"$ENCODE"},{namePrefix:"AdrEncoder"}]}:{acceptAllDevices:true});
     }
     s.device=dev;log(tag+" elegido: "+(dev.name||"(sin nombre)")+" id="+dev.id);
     dev.addEventListener("gattserverdisconnected",()=>{s.connected=false;s.msg="Se desconectó.";log(tag+" — desconectado —");setStatus();renderSensors()});
@@ -619,12 +626,14 @@ async function connect(s){
       }
     }
     s.chars=found.join(" · ");
-    s.isEncode=(dev.name||"").startsWith("$ENCODE")||!!s.rx&&s.cfg.mode==="encode";
+    s.isAdr=(dev.name||"").startsWith("AdrEncoder")||services.some(sv=>sv.uuid.toLowerCase().startsWith("ab0828b1"));
+    if(s.isAdr)s.msg="";
+    s.isEncode=!s.isAdr&&(dev.name||"").startsWith("$ENCODE")||!!s.rx&&s.cfg.mode==="encode";
     if(s.isEncode&&s.rx){
       s.enc=makeEncDet(r=>sensorRep(s.i,r));s.pk=0;
       try{await sendCmd(s,0x20);await sendCmd(s,0x30);log(tag+" encoder VBT detectado: pedí batería y empecé la transmisión")}catch(e){log(tag+" no pude enviar el comando de inicio: "+errTxt(e))}
     }
-    s.msg=found.length?"Listo. Hacé repeticiones y mirá el registro de abajo.":"Conectó, pero el sensor usa un servicio que la app todavía no conoce. Copiá el registro y mandáselo a Claude.";
+    s.msg=s.isAdr?"Encoder ADR conectado. Hacé repeticiones: cada una aparece al terminarla.":found.length?"Listo. Hacé repeticiones y mirá el registro de abajo.":"Conectó, pero el sensor usa un servicio que la app todavía no conoce. Copiá el registro y mandáselo a Claude.";
   }catch(e){
     log(tag+" ERROR al "+step+": "+errTxt(e));
     s.msg=e&&e.name==="NotFoundError"?"No elegiste ningún sensor (o no apareció en la lista).":e&&e.name==="SecurityError"?"Esta vista no deja usar Bluetooth. Abrí la página directamente en Bluefy.":"Falló al "+step+": "+errTxt(e)+". Copiá el registro de abajo y mandáselo a Claude.";
@@ -650,6 +659,13 @@ function makeEncDet(onRep){return{run:null,still:0,
   }
 }}
 function onPacket(s,uuid,dv){
+  if(s.isAdr){ // ADR: one text frame per rep, "ROM(cm) VM VMP [VMAX]" in m/s, max 20 bytes
+    let txt="";try{txt=new TextDecoder().decode(new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength))}catch(e){}
+    log("S"+(s.i+1)+" ADR: "+txt);
+    const f=txt.split(",")[0].trim().split(/\s+/).map(Number);
+    if((f.length===3||f.length===4)&&f.every(x=>isFinite(x))){sensorRep(s.i,{mean:f[1],peak:f.length===4?f[3]:null,range:f[0],mpv:f[2]})}
+    return;
+  }
   if(s.isEncode&&dv.byteLength>=1){
     const k=dv.getUint8(0);
     if(k===0x21&&dv.byteLength===4){const vb=dv.getUint16(2,true)/100;s.msg="Conectado y transmitiendo. Batería "+vb.toFixed(2)+" V.";log("S"+(s.i+1)+" batería "+vb.toFixed(2)+" V");renderSensors();return}
@@ -675,6 +691,8 @@ renderSensors();
 async function wake(){try{if(navigator.wakeLock)await navigator.wakeLock.request("screen")}catch(e){}}
 document.addEventListener("click",wake,{once:true});
 
+/* offline: cache the page on its own site (not inside Claude) */
+try{if("serviceWorker" in navigator&&/github\.io$/.test(location.hostname))navigator.serviceWorker.register("sw.js").catch(()=>{})}catch(e){}
 fillTrainSelects();
 renderSet();
 {const lt=store.get("vbt.tab","t-train");if(lt!=="t-train"&&$(lt))showTab(lt)}
