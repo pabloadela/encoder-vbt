@@ -493,7 +493,7 @@ function makeDet(onRep){return{inRep:false,s:[],lastT:0,lastP:null,vs:0,
 
 /* ---------- sensors (1 = principal, 2 = para comparar) ---------- */
 const FIELDS=["name","mode","ch","type","off","peak","scale","svc"];
-const DEF=[{name:"VBT",mode:"rep",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""},{name:"ADR",mode:"rep",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""}];
+const DEF=[{name:"VBT",mode:"encode",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""},{name:"ADR",mode:"rep",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""}];
 const sensors=[0,1].map(i=>{
   const legacy=i===0?{mode:store.get("vbt.cMode",null),ch:store.get("vbt.cChar",null),type:store.get("vbt.cType",null),off:store.get("vbt.cOff",null),peak:store.get("vbt.cPeak",null),scale:store.get("vbt.cScale",null),svc:store.get("vbt.cSvc",null)}:{};
   const cfg=Object.assign({},DEF[i]);Object.keys(legacy).forEach(k=>{if(legacy[k]!=null)cfg[k]=legacy[k]});
@@ -510,7 +510,7 @@ function sensorRep(i,r){
   if(i===0)addRep(r);else addRep2(r);
 }
 
-const SEL_MODE=[["rep","Un resumen por repetición"],["vel","Velocidad continua"],["pos","Posición continua"]];
+const SEL_MODE=[["encode","Encoder VBT / FightTech ($ENCODE)"],["rep","Un resumen por repetición"],["vel","Velocidad continua"],["pos","Posición continua"]];
 const SEL_TYPE=[["u16le","Entero 16 bits (LE)"],["i16le","Entero 16 con signo (LE)"],["u16be","Entero 16 bits (BE)"],["i16be","Entero 16 con signo (BE)"],["u32le","Entero 32 bits (LE)"],["i32le","Entero 32 con signo (LE)"],["f32le","Decimal 32 bits (LE)"],["u8","Byte"],["ascii","Texto (ej. \"0.85\")"]];
 function renderSensors(){
   const box=$("sensorCards");box.textContent="";
@@ -523,7 +523,7 @@ function renderSensors(){
     h.append(t,st);c.appendChild(h);
     const row=document.createElement("div");row.className="row";row.style.marginTop="10px";
     const b1=document.createElement("button");b1.className="btn primary";b1.textContent="Buscar sensor";b1.onclick=()=>connect(s);
-    const b2=document.createElement("button");b2.className="btn";b2.textContent="Desconectar";b2.onclick=()=>{try{s.device&&s.device.gatt.connected&&s.device.gatt.disconnect()}catch(e){}};
+    const b2=document.createElement("button");b2.className="btn";b2.textContent="Desconectar";b2.onclick=async()=>{try{if(s.rx&&s.device&&s.device.gatt.connected){try{await sendCmd(s,0x31)}catch(e){}}s.device&&s.device.gatt.connected&&s.device.gatt.disconnect()}catch(e){}};
     row.append(b1,b2);c.appendChild(row);
     const m=document.createElement("p");m.className="muted";m.style.margin="8px 0 0";m.textContent=s.msg;c.appendChild(m);
     const det=document.createElement("details");det.style.marginTop="10px";const sm=document.createElement("summary");sm.textContent="Lectura de datos (se ajusta una vez)";sm.style.cursor="pointer";sm.style.color="var(--muted)";det.appendChild(sm);
@@ -614,10 +614,16 @@ async function connect(s){
         const p=c.properties,props=["read","write","writeWithoutResponse","notify","indicate"].filter(k=>p[k]).join("/");
         found.push(sv.uuid.slice(0,8)+" › "+c.uuid.slice(0,8)+" ("+props+")");log(tag+"   canal "+c.uuid+"  ["+props+"]");
         if(p.read){try{const v=await c.readValue();log(tag+"   lectura "+c.uuid.slice(4,8)+": "+hex(v))}catch(e){}}
+        if((p.write||p.writeWithoutResponse)&&c.uuid.toLowerCase().startsWith("6e400002"))s.rx=c;
         if(p.notify||p.indicate){try{c.addEventListener("characteristicvaluechanged",ev=>onPacket(s,c.uuid,ev.target.value));await c.startNotifications();log(tag+"   escuchando "+c.uuid.slice(4,8))}catch(e){log(tag+"   no se pudo escuchar "+c.uuid+": "+errTxt(e))}}
       }
     }
     s.chars=found.join(" · ");
+    s.isEncode=(dev.name||"").startsWith("$ENCODE")||!!s.rx&&s.cfg.mode==="encode";
+    if(s.isEncode&&s.rx){
+      s.enc=makeEncDet(r=>sensorRep(s.i,r));s.pk=0;
+      try{await sendCmd(s,0x20);await sendCmd(s,0x30);log(tag+" encoder VBT detectado: pedí batería y empecé la transmisión")}catch(e){log(tag+" no pude enviar el comando de inicio: "+errTxt(e))}
+    }
     s.msg=found.length?"Listo. Hacé repeticiones y mirá el registro de abajo.":"Conectó, pero el sensor usa un servicio que la app todavía no conoce. Copiá el registro y mandáselo a Claude.";
   }catch(e){
     log(tag+" ERROR al "+step+": "+errTxt(e));
@@ -626,7 +632,34 @@ async function connect(s){
   renderSensors();
 }
 function hex(dv){return Array.from(new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)).map(b=>b.toString(16).padStart(2,"0")).join(" ")}
+async function sendCmd(s,b){const d=Uint8Array.of(b);if(s.rx.writeValueWithoutResponse)return s.rx.writeValueWithoutResponse(d);return s.rx.writeValue(d)}
+/* $ENCODE (FightTech) sensor: 0x33 packets carry 20 samples of [position mm, velocity mm/s] int16 LE at 100 Hz.
+   A rep is a run of positive velocity (cable pulled out); mean velocity = displacement / time, peak from the velocity channel. */
+function makeEncDet(onRep){return{run:null,still:0,
+  feed(pmm,vmm){
+    const START=30,END=30;
+    if(!this.run){if(vmm>=START)this.run={p0:pmm,n:0,peak:0,pLast:pmm};else return}
+    const r=this.run;r.n++;r.peak=Math.max(r.peak,vmm);r.pLast=pmm;
+    if(vmm<END){this.still++;if(this.still>=3){this.finish()}}else this.still=0;
+  },
+  finish(){
+    const r=this.run;this.run=null;this.still=0;if(!r)return;
+    const n=Math.max(1,r.n-3),disp=r.pLast-r.p0,dur=n/100;
+    if(disp<50||r.peak<150)return; // <5 cm or too slow: wobble, not a rep
+    onRep({mean:disp/1000/dur,peak:r.peak/1000,range:disp/10});
+  }
+}}
 function onPacket(s,uuid,dv){
+  if(s.isEncode&&dv.byteLength>=1){
+    const k=dv.getUint8(0);
+    if(k===0x21&&dv.byteLength===4){const vb=dv.getUint16(2,true)/100;s.msg="Conectado y transmitiendo. Batería "+vb.toFixed(2)+" V.";log("S"+(s.i+1)+" batería "+vb.toFixed(2)+" V");renderSensors();return}
+    if(k===0x33&&dv.byteLength>=6&&(dv.byteLength-2)%4===0){
+      s.pk=(s.pk||0)+1;
+      if(s.pk<=3||s.pk%50===0){let first=[];for(let o=2;o<Math.min(dv.byteLength,18);o+=4)first.push(dv.getInt16(o,true)+"mm/"+dv.getInt16(o+2,true)+"mm/s");log("S"+(s.i+1)+" paquete #"+s.pk+": "+first.join("  ")+" …")}
+      for(let o=2;o<dv.byteLength;o+=4)s.enc.feed(dv.getInt16(o,true),dv.getInt16(o+2,true));
+      return;
+    }
+  }
   const c=s.cfg;let txt="";try{txt=new TextDecoder().decode(new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)).replace(/[^\x20-\x7e]/g,".")}catch(e){}
   log("S"+(s.i+1)+" "+uuid.slice(4,8)+"  "+hex(dv)+"   |"+txt+"|");
   if(c.ch&&!uuid.toLowerCase().includes(String(c.ch).toLowerCase()))return;
