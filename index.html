@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+<title>Encoder VBT</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one-column gym display — big live readout on top, rep bars + table below, tabs for history and sensor setup. Deliberately single dark theme (reads well across a gym). */
+:root{
+  --bg:#0d1114; --panel:#151b20; --line:#25303a; --fg:#e8eef2; --muted:#8597a6;
+  --accent:#3fd0c9; --good:#5ad17a; --warn:#f2b33d; --bad:#ff5d5d;
+  --display:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;
+  --body:"Inter",system-ui,-apple-system,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{background:var(--bg);color:var(--fg)}
+body{font-family:var(--body);font-size:15px;line-height:1.45;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:12px 40px}
+.wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-family:var(--display);font-weight:700;font-size:28px;letter-spacing:.02em;margin:0;text-transform:uppercase}
+h1 span{color:var(--accent)}
+h2{font-family:var(--display);font-weight:600;font-size:20px;letter-spacing:.04em;text-transform:uppercase;margin:0;color:var(--muted)}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.chip.on .dot{background:var(--good);box-shadow:0 0 8px var(--good)}
+.chip.demo .dot{background:var(--warn)}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;color:var(--muted);font:600 17px var(--display);letter-spacing:.05em;text-transform:uppercase;padding:10px 14px;border-bottom:3px solid transparent;cursor:pointer}
+nav button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--accent)}
+button{font-family:var(--body)}
+.btn{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer;min-height:48px}
+.btn.primary{background:var(--accent);color:#04201f;border-color:var(--accent)}
+.btn.danger{color:var(--bad)}
+.btn:focus-visible,nav button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+input,select{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;min-height:46px;font-family:var(--body)}
+input[type=number]{width:110px}
+.readout{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+@media (max-width:640px){.readout{grid-template-columns:1fr}}
+.big{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;gap:4px;position:relative;overflow:hidden}
+.big .lab{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.big .num{font-family:var(--display);font-weight:700;font-size:clamp(84px,18vw,150px);line-height:.9;font-variant-numeric:tabular-nums}
+.big .unit{font-family:var(--display);font-size:28px;color:var(--muted);margin-left:6px}
+.zone{font-family:var(--display);font-size:22px;font-weight:600;letter-spacing:.03em}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat b{display:block;font-family:var(--display);font-size:34px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.05}
+.stat span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.alert{border-radius:12px;padding:12px 16px;font-weight:600;font-size:17px}
+.alert.stop{background:color-mix(in srgb,var(--bad) 18%,var(--bg));color:var(--bad);border:1px solid var(--bad)}
+.alert.info{background:color-mix(in srgb,var(--accent) 12%,var(--bg));color:var(--fg);border:1px solid var(--line)}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:12px}
+.chart svg{display:block;width:100%;height:200px}
+.tbl{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:9px 10px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:500}
+td.loss-bad{color:var(--bad);font-weight:600}
+.tag{font-size:11px;color:var(--warn);border:1px solid var(--warn);border-radius:6px;padding:1px 6px;margin-left:8px;vertical-align:middle;text-transform:uppercase;letter-spacing:.06em}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.card .top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline}
+.card .ex{font-family:var(--display);font-size:22px;font-weight:600}
+.muted{color:var(--muted)}
+.mini{display:flex;gap:3px;align-items:end;height:36px}
+.mini i{display:block;width:10px;background:var(--accent);border-radius:2px 2px 0 0}
+.log{font-family:var(--mono);font-size:12px;background:#080b0d;border:1px solid var(--line);border-radius:10px;padding:10px;height:260px;overflow:auto;white-space:pre;min-width:0}
+.help{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;max-width:70ch}
+.help ol{padding-left:20px;margin:6px 0}
+.help li{margin:4px 0}
+section[hidden]{display:none!important}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.sensors{display:flex;flex-direction:column;gap:16px}
+.chars{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.refbar{display:flex;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--muted)}
+.refbar b{color:var(--fg);font-variant-numeric:tabular-nums}
+.pill{display:inline-flex;gap:6px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 14px}
+.pill button{background:none;border:0;color:var(--muted);font-size:18px;cursor:pointer;min-width:32px;min-height:32px}
+#exTable input{width:90px;min-height:40px;padding:6px 8px}
+#exTable td{vertical-align:middle}
+@media (prefers-reduced-motion:no-preference){.big .num{transition:color .3s}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Encoder <span>VBT</span></h1>
+    <div id="status" class="chip demo"><i class="dot"></i><span id="statusTxt">Modo prueba (sin sensor)</span></div>
+  </header>
+
+  <nav role="tablist">
+    <button role="tab" id="t-train" aria-selected="true">Entrenar</button>
+    <button role="tab" id="t-hist" aria-selected="false">Historial</button>
+    <button role="tab" id="t-setup" aria-selected="false">Atletas y ejercicios</button>
+    <button role="tab" id="t-sensor" aria-selected="false">Sensor</button>
+  </nav>
+
+  <!-- ENTRENAR -->
+  <section id="p-train" style="display:flex;flex-direction:column;gap:16px">
+    <div class="row">
+      <label>Atleta<select id="who"></select></label>
+      <label>Ejercicio<select id="ex"></select></label>
+      <label>Carga (kg)<input id="kg" type="number" inputmode="decimal" min="0" step="2.5" value="80"></label>
+      <label>Cortar serie al perder (%)<input id="lossMax" type="number" inputmode="numeric" min="5" max="50" step="5" value="20"></label>
+    </div>
+    <div class="refbar" id="refbar"></div>
+
+    <div class="readout">
+      <div class="big">
+        <span class="lab">Velocidad media · última repetición</span>
+        <div><span class="num" id="vNow">0.00</span><span class="unit">m/s</span></div>
+        <div class="zone" id="zone">Hacé una repetición</div>
+      </div>
+      <div class="stats">
+        <div class="stat"><span>Repeticiones</span><b id="sReps">0</b></div>
+        <div class="stat"><span>Mejor media</span><b id="sBest">–</b></div>
+        <div class="stat"><span>Pico último</span><b id="sPeak">–</b></div>
+        <div class="stat"><span>Pérdida</span><b id="sLoss">–</b></div>
+      </div>
+    </div>
+
+    <div id="alert" class="alert info">Serie de ejemplo cargada. Tocá "Simular repetición" para probar, o conectá el sensor en la pestaña Sensor.</div>
+
+    <div class="chart"><svg id="bars" viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Velocidad media por repetición"></svg></div>
+
+    <div class="row">
+      <button class="btn primary" id="saveSet">Guardar serie</button>
+      <button class="btn" id="newSet">Nueva serie</button>
+      <button class="btn" id="undo">Borrar última rep</button>
+      <button class="btn" id="sim">Simular repetición</button>
+    </div>
+
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Rep</th><th>Media m/s</th><th>Pico m/s</th><th>Recorrido cm</th><th>Pérdida</th></tr></thead>
+        <tbody id="repRows"></tbody>
+      </table>
+    </div>
+
+    <div class="help" id="cmpBox" hidden style="max-width:none">
+      <h2>Comparación de encoders</h2>
+      <p id="cmpSum" style="margin:6px 0 10px"></p>
+      <div class="tbl"><table>
+        <thead><tr><th>Rep</th><th id="cmpH1">Sensor 1</th><th id="cmpH2">Sensor 2</th><th>Diferencia m/s</th><th>Diferencia %</th></tr></thead>
+        <tbody id="cmpRows"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- HISTORIAL -->
+  <section id="p-hist" hidden style="display:flex;flex-direction:column;gap:12px">
+    <div class="row">
+      <label>Atleta<select id="hWho"></select></label>
+      <label>Día<select id="hDay"></select></label>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="expSession">Exportar esta sesión</button>
+      <button class="btn" id="expAll">Exportar todo</button>
+      <button class="btn" id="copyCsv">Copiar (para pegar en Excel)</button>
+    </div>
+    <p class="muted" id="copyMsg" style="margin:0"></p>
+    <div id="sessSum" class="stats" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))"></div>
+    <div id="histList" style="display:flex;flex-direction:column;gap:10px"></div>
+  </section>
+
+  <!-- ATLETAS Y EJERCICIOS -->
+  <section id="p-setup" hidden style="display:flex;flex-direction:column;gap:16px">
+    <div class="help" style="max-width:none">
+      <h2>Atletas</h2>
+      <div class="row" style="margin-top:8px">
+        <label>Nuevo atleta<input id="newAth" type="text" placeholder="Nombre" style="width:200px"></label>
+        <button class="btn primary" id="addAth">Agregar</button>
+      </div>
+      <div id="athList" class="row" style="margin-top:12px"></div>
+    </div>
+    <div class="help" style="max-width:none">
+      <h2>Ejercicios y velocidades de referencia</h2>
+      <p class="muted" style="margin:6px 0 10px">Zona objetivo: la velocidad media en la que querés que caigan las repeticiones. Velocidad al RM: la velocidad típica de una repetición máxima, sirve para estimar el % del RM. Los valores vienen de la bibliografía de VBT (González-Badillo, Sánchez-Medina y otros); cambialos como quieras.</p>
+      <div class="tbl">
+        <table id="exTable">
+          <thead><tr><th>Ejercicio</th><th>Zona mín m/s</th><th>Zona máx m/s</th><th>Velocidad al RM</th><th></th></tr></thead>
+          <tbody id="exRows"></tbody>
+        </table>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label>Nuevo ejercicio<input id="newEx" type="text" placeholder="Ej. Sentadilla búlgara" style="width:220px"></label>
+        <button class="btn primary" id="addEx">Agregar</button>
+        <button class="btn" id="resetEx">Volver a valores de fábrica</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SENSOR -->
+  <section id="p-sensor" hidden style="display:flex;flex-direction:column;gap:16px">
+    <div class="help" style="max-width:none">
+      <h2>Conectar los encoders</h2>
+      <ol>
+        <li>Prendé el encoder y cerrá su app oficial (FightTech, ADR System…). Si está abierta, el sensor queda ocupado.</li>
+        <li>En el iPad esta página tiene que estar abierta en la app <b>Bluefy</b> (Safari no puede usar Bluetooth desde una web).</li>
+        <li>Tocá <b>Buscar sensor</b> en el sensor 1. Para comparar dos encoders, conectá el segundo en el sensor 2.</li>
+      </ol>
+      <label style="flex-direction:row;align-items:center;gap:10px;margin-top:8px;text-transform:none;letter-spacing:0;font-size:15px;color:var(--fg)"><input type="checkbox" id="cmpOn" style="width:22px;height:22px;min-height:0"> Comparar dos encoders (muestra los dos lado a lado)</label>
+    </div>
+    <div class="sensors" id="sensorCards"></div>
+    <div class="help" style="max-width:none">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2>Registro de datos crudos</h2>
+        <div class="row"><button class="btn" id="copyLog">Copiar registro</button><button class="btn" id="clearLog">Limpiar</button></div>
+      </div>
+      <p class="muted" style="margin:6px 0 10px">Conectado, hacé 3 repeticiones lentas y 3 rápidas, después tocá "Copiar registro" y pegáselo a Claude.</p>
+      <div class="log" id="log">(vacío)</div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+/* ---------- tabs ---------- */
+const tabs=[["t-train","p-train"],["t-hist","p-hist"],["t-setup","p-setup"],["t-sensor","p-sensor"]];
+function showTab(t){tabs.forEach(([t2,p2])=>{$(t2).setAttribute("aria-selected",t2===t);$(p2).hidden=t2!==t});if(t==="t-hist")renderHist();if(t==="t-setup")renderSetup();store.set("vbt.tab",t)}
+tabs.forEach(([t])=>$(t).addEventListener("click",()=>showTab(t)));
+
+/* ---------- athletes & exercises ---------- */
+// zone = target mean velocity range for the working sets; v1rm = typical mean velocity at 1RM (MVT). f = %1RM equation key.
+const DEFAULT_EX=[
+  {n:"Sentadilla",min:0.60,max:0.80,v1rm:0.30,f:"sq"},
+  {n:"Press banca",min:0.50,max:0.70,v1rm:0.17,f:"bp"},
+  {n:"Peso muerto",min:0.45,max:0.65,v1rm:0.15},
+  {n:"Press militar",min:0.50,max:0.70,v1rm:0.19},
+  {n:"Hip thrust",min:0.50,max:0.70,v1rm:0.25},
+  {n:"Dominadas",min:0.40,max:0.60,v1rm:0.23},
+  {n:"Remo",min:0.70,max:0.90,v1rm:0.50},
+  {n:"Cargada",min:1.10,max:1.40,v1rm:0.85},
+  {n:"Salto CMJ",min:1.20,max:2.00,v1rm:null}
+];
+let exs=store.get("vbt.exs",null)||DEFAULT_EX.map(e=>Object.assign({},e));
+let aths=store.get("vbt.aths",[]);
+const saveExs=()=>store.set("vbt.exs",exs), saveAths=()=>store.set("vbt.aths",aths);
+const curEx=()=>exs.find(e=>e.n===$("ex").value)||exs[0]||{n:"Ejercicio",min:0.5,max:0.75,v1rm:null};
+
+function fillSelect(sel,items,keep,extra){
+  const prev=keep!=null?keep:sel.value;sel.textContent="";
+  items.forEach(v=>{const o=document.createElement("option");o.value=v;o.textContent=v;sel.appendChild(o)});
+  if(extra){const o=document.createElement("option");o.value=extra[0];o.textContent=extra[1];sel.appendChild(o)}
+  if(items.includes(prev))sel.value=prev;
+}
+function fillTrainSelects(){
+  fillSelect($("who"),["Sin atleta"].concat(aths),store.get("vbt.who","Sin atleta"),["__add","+ Agregar atleta…"]);
+  fillSelect($("ex"),exs.map(e=>e.n),store.get("vbt.ex",null),["__add","+ Agregar ejercicio…"]);
+}
+["who","ex"].forEach(id=>$(id).addEventListener("change",()=>{
+  if($(id).value==="__add"){fillTrainSelects();showTab("t-setup");$(id==="who"?"newAth":"newEx").focus();return}
+  store.set("vbt."+id,$(id).value);renderSet();
+}));
+["kg","lossMax"].forEach(id=>{const v=store.get("vbt."+id,null);if(v!==null)$(id).value=v;$(id).addEventListener("change",()=>{store.set("vbt."+id,$(id).value);renderSet()})});
+
+function renderSetup(){
+  const al=$("athList");al.textContent="";
+  if(!aths.length){const p=document.createElement("span");p.className="muted";p.textContent="Todavía no agregaste atletas.";al.appendChild(p)}
+  aths.forEach(a=>{const p=document.createElement("span");p.className="pill";const t=document.createElement("span");t.textContent=a;
+    const x=document.createElement("button");x.setAttribute("aria-label","Quitar "+a);x.textContent=pendingAth===a?"¿Seguro? ✕":"✕";
+    x.onclick=()=>{if(pendingAth===a){aths=aths.filter(z=>z!==a);saveAths();pendingAth=null;fillTrainSelects()}else pendingAth=a;renderSetup()};
+    p.append(t,x);al.appendChild(p)});
+  const tb=$("exRows");tb.textContent="";
+  exs.forEach((e,i)=>{
+    const tr=document.createElement("tr");
+    const n=document.createElement("td");n.textContent=e.n;tr.appendChild(n);
+    ["min","max","v1rm"].forEach(k=>{const td=document.createElement("td");const inp=document.createElement("input");inp.type="number";inp.step="0.01";inp.min="0";inp.inputMode="decimal";inp.id="ex-"+i+"-"+k;
+      inp.value=e[k]==null?"":e[k];inp.placeholder="–";inp.onchange=()=>{const v=parseFloat(inp.value);e[k]=isNaN(v)?null:v;saveExs();renderSet()};td.appendChild(inp);tr.appendChild(td)});
+    const td=document.createElement("td");const x=document.createElement("button");x.className="btn danger";x.style.minHeight="40px";x.style.padding="6px 10px";
+    x.textContent=pendingEx===e.n?"¿Seguro?":"Quitar";x.onclick=()=>{if(pendingEx===e.n){exs.splice(i,1);saveExs();pendingEx=null;fillTrainSelects();renderSet()}else pendingEx=e.n;renderSetup()};
+    td.appendChild(x);tr.appendChild(td);tb.appendChild(tr)});
+}
+let pendingAth=null,pendingEx=null;
+$("addAth").onclick=()=>{const v=$("newAth").value.trim();if(!v||aths.includes(v))return;aths.push(v);saveAths();$("newAth").value="";store.set("vbt.who",v);fillTrainSelects();renderSetup()};
+$("addEx").onclick=()=>{const v=$("newEx").value.trim();if(!v||exs.some(e=>e.n===v))return;exs.push({n:v,min:0.5,max:0.75,v1rm:null});saveExs();$("newEx").value="";store.set("vbt.ex",v);fillTrainSelects();renderSetup();renderSet()};
+$("newAth").addEventListener("keydown",e=>{if(e.key==="Enter")$("addAth").click()});
+$("newEx").addEventListener("keydown",e=>{if(e.key==="Enter")$("addEx").click()});
+$("resetEx").onclick=()=>{if($("resetEx").dataset.arm){exs=DEFAULT_EX.map(e=>Object.assign({},e));saveExs();fillTrainSelects();renderSetup();renderSet();delete $("resetEx").dataset.arm;$("resetEx").textContent="Volver a valores de fábrica"}else{$("resetEx").dataset.arm=1;$("resetEx").textContent="Tocá otra vez para confirmar"}};
+
+/* ---------- training state ---------- */
+const EXAMPLE=[{mean:.82,peak:1.21,range:52},{mean:.80,peak:1.18,range:53},{mean:.76,peak:1.12,range:52},{mean:.71,peak:1.05,range:51},{mean:.66,peak:.98,range:52}];
+let reps=EXAMPLE.slice(), isExample=true;
+
+// %1RM from mean propulsive velocity: squat (Sánchez-Medina 2017), bench press (González-Badillo & Sánchez-Medina 2010).
+function pctRM(e,v){
+  if(e.f==="sq")return -5.961*v*v-50.71*v+117;
+  if(e.f==="bp")return 8.4326*v*v-73.501*v+112.33;
+  return null;
+}
+function zoneOf(v,e){
+  e=e||curEx();
+  if(e.min!=null&&v<e.min)return["Más lenta que la zona: bajá carga","var(--warn)","#f2b33d"];
+  if(e.max!=null&&v>e.max)return["Más rápida que la zona: podés subir carga","var(--accent)","#3fd0c9"];
+  return["En zona","var(--good)","#5ad17a"];
+}
+function renderRef(){
+  const e=curEx(),rb=$("refbar");rb.textContent="";
+  const add=(lab,val)=>{const s=document.createElement("span");s.append(lab+" ");const b=document.createElement("b");b.textContent=val;s.appendChild(b);rb.appendChild(s)};
+  add("Zona objetivo:",(e.min!=null?e.min.toFixed(2):"–")+"–"+(e.max!=null?e.max.toFixed(2):"–")+" m/s");
+  if(e.v1rm!=null)add("· Velocidad al RM:",e.v1rm.toFixed(2)+" m/s");
+  const last=reps[reps.length-1];
+  if(last&&!isExample){const p=pctRM(e,last.mean),kg=+$("kg").value;if(p!=null&&p>30&&p<=100){add("· Estimado:",Math.round(p)+"% del RM"+(kg?" → RM ≈ "+Math.round(kg/(p/100))+" kg":""))}}
+}
+const f2=x=>x==null||isNaN(x)?"–":x.toFixed(2);
+function best(){return reps.reduce((m,r)=>Math.max(m,r.mean),0)}
+function lossOf(r){const b=best();return b?Math.max(0,(b-r.mean)/b*100):0}
+
+function renderSet(){
+  const n=reps.length,last=reps[n-1],lim=+$("lossMax").value||20;
+  $("vNow").textContent=last?last.mean.toFixed(2):"0.00";
+  const [zt,zc]=last?zoneOf(last.mean):["Hacé una repetición","var(--muted)"];
+  $("zone").textContent=zt;$("zone").style.color=zc;$("vNow").style.color=last?zc:"var(--fg)";
+  $("sReps").textContent=n;$("sBest").textContent=n?f2(best()):"–";$("sPeak").textContent=last?f2(last.peak):"–";
+  const L=last?lossOf(last):null;$("sLoss").textContent=L==null?"–":Math.round(L)+"%";
+  $("sLoss").style.color=L!=null&&L>=lim?"var(--bad)":"var(--fg)";
+  const al=$("alert");
+  if(L!=null&&L>=lim&&!isExample){al.className="alert stop";al.textContent="Perdiste "+Math.round(L)+"% de velocidad. Cortá la serie.";al.hidden=false}
+  else if(isExample){al.className="alert info";al.textContent='Serie de ejemplo cargada. Tocá "Simular repetición" para probar, o conectá el sensor en la pestaña Sensor.';al.hidden=false}
+  else al.hidden=true;
+  const tb=$("repRows");tb.textContent="";
+  reps.forEach((r,i)=>{const tr=document.createElement("tr");const l=lossOf(r);
+    [String(i+1),f2(r.mean),f2(r.peak),r.range!=null?Math.round(r.range):"–",i===0?"–":Math.round(l)+"%"].forEach((v,j)=>{const td=document.createElement("td");td.textContent=v;if(j===4&&l>=lim&&i>0)td.className="loss-bad";tr.appendChild(td)});
+    if(i===0&&isExample){const s=document.createElement("span");s.className="tag";s.textContent="ejemplo";tr.firstChild.appendChild(s)}
+    tb.appendChild(tr)});
+  drawBars(lim);renderRef();renderCmp();
+}
+function drawBars(lim){
+  const svg=$("bars"),W=600,H=200,pad=24,ns="http://www.w3.org/2000/svg";svg.textContent="";
+  const max=Math.max(1.2,...reps.map(r=>r.mean))*1.1,y=v=>H-pad-(v/max)*(H-pad*2);
+  for(let g=0.25;g<max;g+=0.25){const ln=document.createElementNS(ns,"line");ln.setAttribute("x1",34);ln.setAttribute("x2",W);ln.setAttribute("y1",y(g));ln.setAttribute("y2",y(g));ln.setAttribute("stroke","#25303a");svg.appendChild(ln);
+    const t=document.createElementNS(ns,"text");t.setAttribute("x",0);t.setAttribute("y",y(g)+4);t.setAttribute("fill","#8597a6");t.setAttribute("font-size","11");t.textContent=g.toFixed(2);svg.appendChild(t)}
+  const e=curEx();if(e.min!=null&&e.max!=null){const zb=document.createElementNS(ns,"rect");zb.setAttribute("x",34);zb.setAttribute("width",W-34);zb.setAttribute("y",y(Math.min(e.max,max)));zb.setAttribute("height",Math.max(0,y(e.min)-y(Math.min(e.max,max))));zb.setAttribute("fill","rgba(90,209,122,.10)");svg.appendChild(zb)}
+  if(!reps.length)return;
+  const b=best(),thr=b*(1-lim/100);
+  const n=Math.max(reps.length,8),bw=(W-40)/n;
+  reps.forEach((r,i)=>{const rc=document.createElementNS(ns,"rect");rc.setAttribute("x",40+i*bw+bw*.15);rc.setAttribute("width",bw*.7);rc.setAttribute("y",y(r.mean));rc.setAttribute("height",Math.max(1,H-pad-y(r.mean)));rc.setAttribute("rx",3);
+    rc.setAttribute("fill",i>0&&r.mean<=thr?"#ff5d5d":zoneOf(r.mean)[2]);svg.appendChild(rc);
+    const t=document.createElementNS(ns,"text");t.setAttribute("x",40+i*bw+bw/2);t.setAttribute("y",y(r.mean)-5);t.setAttribute("fill","#e8eef2");t.setAttribute("font-size","12");t.setAttribute("text-anchor","middle");t.textContent=r.mean.toFixed(2);svg.appendChild(t)});
+  const ln=document.createElementNS(ns,"line");ln.setAttribute("x1",34);ln.setAttribute("x2",W);ln.setAttribute("y1",y(thr));ln.setAttribute("y2",y(thr));ln.setAttribute("stroke","#ff5d5d");ln.setAttribute("stroke-dasharray","6 5");svg.appendChild(ln);
+}
+
+let audio;function beep(f,ms){try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=f;g.gain.value=.15;o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+ms/1000)}catch(e){}}
+let reps2=[];
+function pair(){
+  const used=new Set(reps.filter(r=>r.b).map(r=>r.b._k));
+  reps.forEach(r=>{if(r.b||r.t==null)return;const m=reps2.find(x=>!used.has(x._k)&&Math.abs(x.t-r.t)<2);if(m){r.b={mean:m.mean,peak:m.peak,range:m.range,_k:m._k};used.add(m._k)}});
+}
+let k2=0;
+function addRep2(r){
+  if(!(r.mean>0.02&&r.mean<5))return;
+  r._k=++k2;reps2.push(r);if(reps2.length>200)reps2.shift();pair();renderSet();
+}
+function renderCmp(){
+  const box=$("cmpBox");box.hidden=!cmpOn;if(!cmpOn)return;
+  $("cmpH1").textContent=sName(0)+" m/s";$("cmpH2").textContent=sName(1)+" m/s";
+  const tb=$("cmpRows");tb.textContent="";const ds=[];
+  reps.forEach((r,i)=>{const tr=document.createElement("tr");const d=r.b?r.b.mean-r.mean:null,dp=r.b?d/r.mean*100:null;if(d!=null)ds.push([d,dp]);
+    [String(i+1),f2(r.mean),r.b?f2(r.b.mean):"sin dato",d==null?"–":(d>=0?"+":"")+d.toFixed(2),dp==null?"–":(dp>=0?"+":"")+dp.toFixed(1)+"%"].forEach(v=>{const td=document.createElement("td");td.textContent=v;tr.appendChild(td)});tb.appendChild(tr)});
+  const sum=$("cmpSum");
+  if(!ds.length){sum.className="muted";sum.textContent="Conectá los dos encoders y hacé repeticiones: acá vas a ver cuánto difieren en cada una.";return}
+  const md=ds.reduce((a,x)=>a+x[0],0)/ds.length,mad=ds.reduce((a,x)=>a+Math.abs(x[1]),0)/ds.length;
+  sum.className="";sum.textContent="En "+ds.length+" repeticiones, "+sName(1)+" marca en promedio "+(md>=0?"+":"")+md.toFixed(3)+" m/s respecto a "+sName(0)+" (diferencia típica "+mad.toFixed(1)+"%). "+(mad<=3?"Muy parecidos.":mad<=6?"Diferencia moderada.":"Diferencia grande: revisá la colocación de los cables.");
+}
+function addRep(r){
+  if(isExample){reps=[];reps2=[];isExample=false}
+  if(!(r.mean>0.02&&r.mean<5))return;
+  if(r.t==null)r.t=performance.now()/1000;
+  reps.push(r);pair();renderSet();
+  const lim=+$("lossMax").value||20;
+  if(reps.length>1&&lossOf(r)>=lim){beep(440,350)}else beep(880,90);
+}
+$("newSet").onclick=()=>{reps=[];reps2=[];isExample=false;renderSet()};
+$("undo").onclick=()=>{if(isExample){reps=[];isExample=false}else reps.pop();renderSet()};
+$("saveSet").onclick=()=>{
+  if(isExample||!reps.length){$("alert").className="alert info";$("alert").hidden=false;$("alert").textContent="No hay repeticiones reales para guardar todavía.";return}
+  const e=curEx(),who=$("who").value==="Sin atleta"?"":$("who").value;
+  const h=store.get("vbt.hist",[]);h.unshift({t:Date.now(),ex:e.n,kg:+$("kg").value,who:who,zmin:e.min,zmax:e.max,f:e.f||null,n1:sName(0),n2:reps.some(r=>r.b)?sName(1):null,reps:reps.map(r=>({mean:r.mean,peak:r.peak,range:r.range,b:r.b?{mean:r.b.mean,peak:r.b.peak}:undefined}))});store.set("vbt.hist",h);
+  reps=[];reps2=[];renderSet();$("alert").className="alert info";$("alert").hidden=false;$("alert").textContent="Serie guardada en el historial.";
+};
+
+/* ---------- history ---------- */
+let pendingDel=null;
+const dayKey=t=>{const d=new Date(t);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const dayLabel=k=>{const [y,m,d]=k.split("-").map(Number);return new Date(y,m-1,d).toLocaleDateString("es",{weekday:"short",day:"numeric",month:"short",year:"numeric"})};
+function filtered(){
+  const h=store.get("vbt.hist",[]),w=$("hWho").value,d=$("hDay").value;
+  return h.filter(s=>(w==="__all"||(s.who||"Sin atleta")===w)&&(d==="__all"||dayKey(s.t)===d));
+}
+function fillHistFilters(){
+  const h=store.get("vbt.hist",[]);
+  const whos=[...new Set(h.map(s=>s.who||"Sin atleta"))];
+  const pw=$("hWho").value;$("hWho").textContent="";
+  [["__all","Todos"]].concat(whos.map(w=>[w,w])).forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;$("hWho").appendChild(o)});
+  if(whos.includes(pw))$("hWho").value=pw;
+  const w=$("hWho").value;
+  const days=[...new Set(h.filter(s=>w==="__all"||(s.who||"Sin atleta")===w).map(s=>dayKey(s.t)))];
+  const pd=$("hDay").value;$("hDay").textContent="";
+  days.map(k=>[k,dayLabel(k)]).concat([["__all","Todos los días"]]).forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;$("hDay").appendChild(o)});
+  if(days.includes(pd)||pd==="__all")$("hDay").value=pd;
+}
+$("hWho").addEventListener("change",()=>{fillHistFilters();renderHist(true)});
+$("hDay").addEventListener("change",()=>renderHist(true));
+function renderHist(keep){
+  if(!keep)fillHistFilters();
+  const box=$("histList");box.textContent="";const sum=$("sessSum");sum.textContent="";
+  const h=filtered();
+  if(!h.length){const p=document.createElement("div");p.className="card";p.innerHTML='<div class="ex">Todavía no hay series guardadas</div><div class="muted">Cuando termines una serie tocá "Guardar serie" y aparece acá, con atleta, ejercicio, carga y velocidades. Se guarda en este iPad.</div>';box.appendChild(p);return}
+  const nReps=h.reduce((a,s)=>a+s.reps.length,0),kgTot=h.reduce((a,s)=>a+s.kg*s.reps.length,0),allM=h.flatMap(s=>s.reps.map(r=>r.mean));
+  [["Series",h.length],["Repeticiones",nReps],["Volumen kg",Math.round(kgTot)],["Velocidad media",(allM.reduce((a,b)=>a+b,0)/allM.length).toFixed(2)]].forEach(([l,v])=>{const d=document.createElement("div");d.className="stat";const sp=document.createElement("span");sp.textContent=l;const b=document.createElement("b");b.textContent=v;d.append(sp,b);sum.appendChild(d)});
+  h.forEach(s=>{
+    const c=document.createElement("div");c.className="card";
+    const b=Math.max(...s.reps.map(r=>r.mean)),last=s.reps[s.reps.length-1],loss=b?Math.round((b-last.mean)/b*100):0;
+    const top=document.createElement("div");top.className="top";
+    const ex=document.createElement("div");ex.className="ex";ex.textContent=s.ex+" · "+s.kg+" kg"+(s.who?" · "+s.who:"");
+    const d=document.createElement("div");d.className="muted";d.textContent=new Date(s.t).toLocaleString("es",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+    top.append(ex,d);
+    const info=document.createElement("div");info.textContent=s.reps.length+" reps · mejor "+b.toFixed(2)+" m/s · última "+last.mean.toFixed(2)+" m/s · pérdida "+loss+"%"+(s.zmin!=null?" · zona "+s.zmin.toFixed(2)+"–"+(s.zmax!=null?s.zmax.toFixed(2):"–"):"");
+    const ze={min:s.zmin,max:s.zmax};
+    const mini=document.createElement("div");mini.className="mini";s.reps.forEach(r=>{const i=document.createElement("i");i.style.height=Math.round(r.mean/Math.max(1.2,b)*36)+"px";if(s.zmin!=null)i.style.background=zoneOf(r.mean,ze)[2];mini.appendChild(i)});
+    const del=document.createElement("button");del.className="btn danger";del.style.alignSelf="flex-start";del.style.minHeight="36px";del.style.padding="6px 12px";
+    del.textContent=pendingDel===s.t?"Tocá otra vez para borrar":"Borrar";
+    del.onclick=()=>{if(pendingDel===s.t){const hh=store.get("vbt.hist",[]).filter(x=>x.t!==s.t);store.set("vbt.hist",hh);pendingDel=null;renderHist()}else{pendingDel=s.t;renderHist(true)}};
+    const cmpR=s.reps.filter(r=>r.b);if(cmpR.length){const md=cmpR.reduce((a,r)=>a+(r.b.mean-r.mean)/r.mean*100,0)/cmpR.length;const cl=document.createElement("div");cl.className="muted";cl.textContent="Comparado con "+(s.n2||"sensor 2")+": "+(md>=0?"+":"")+md.toFixed(1)+"% en promedio ("+cmpR.length+" reps)";c.append(top,info,cl)}else c.append(top,info);
+    c.append(mini,del);box.appendChild(c)});
+}
+function buildCsv(list){
+  const n=x=>x==null||isNaN(x)?"":String(Math.round(x*1000)/1000).replace(".",",");
+  let csv="fecha;hora;atleta;ejercicio;serie;kg;rep;media_m_s;pico_m_s;recorrido_cm;perdida_%;zona_min;zona_max;en_zona;pct_RM_estimado;RM_estimado_kg;sensor_1;sensor_2;s2_media_m_s;s2_pico_m_s;dif_m_s;dif_%\n";
+  const sorted=list.slice().sort((a,b)=>a.t-b.t),cnt={};
+  sorted.forEach(s=>{
+    const key=dayKey(s.t)+"|"+(s.who||"")+"|"+s.ex;cnt[key]=(cnt[key]||0)+1;
+    const b=Math.max(...s.reps.map(r=>r.mean)),dt=new Date(s.t);
+    s.reps.forEach((r,i)=>{
+      const p=pctRM({f:s.f},r.mean),okP=p!=null&&p>30&&p<=100;
+      const inZ=s.zmin==null?"":(r.mean>=s.zmin&&(s.zmax==null||r.mean<=s.zmax))?"si":"no";
+      csv+=[dt.toLocaleDateString("es"),dt.toLocaleTimeString("es",{hour:"2-digit",minute:"2-digit"}),s.who||"",s.ex,cnt[key],n(s.kg),i+1,n(r.mean),n(r.peak),r.range!=null?Math.round(r.range):"",Math.round((b-r.mean)/b*100),n(s.zmin),n(s.zmax),inZ,okP?Math.round(p):"",okP&&s.kg?Math.round(s.kg/(p/100)):"",s.n1||"",r.b?(s.n2||""):"",r.b?n(r.b.mean):"",r.b?n(r.b.peak):"",r.b?n(r.b.mean-r.mean):"",r.b?n((r.b.mean-r.mean)/r.mean*100):""].join(";")+"\n";
+    });
+  });
+  return "﻿"+csv;
+}
+async function exportCsv(list,name){
+  const msg=$("copyMsg");
+  if(!list.length){msg.textContent="No hay series para exportar.";return}
+  const csv=buildCsv(list);
+  let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use("downloads"):null}catch(e){}
+  if(dl){try{await dl.save({filename:name,data:csv});msg.textContent="Archivo guardado: "+name;return}catch(e){if(e&&e.code==="declined"){msg.textContent="Descarga cancelada.";return}}}
+  try{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download=name;document.body.appendChild(a);a.click();a.remove();msg.textContent="Archivo descargado: "+name;}
+  catch(e){copyText(csv,msg,"No se pudo descargar; lo copié para que lo pegues en Excel.")}
+}
+const slug=s=>s.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-zA-Z0-9]+/g,"-").replace(/^-|-$/g,"").toLowerCase();
+$("expSession").onclick=()=>{const w=$("hWho").value,d=$("hDay").value;exportCsv(filtered(),"sesion-vbt"+(w!=="__all"?"-"+slug(w):"")+(d!=="__all"?"-"+d:"")+".csv")};
+$("expAll").onclick=()=>exportCsv(store.get("vbt.hist",[]),"historial-vbt-completo.csv");
+$("copyCsv").onclick=()=>copyText(buildCsv(filtered()),$("copyMsg"),"Copiado. Pegalo en Excel o Numbers.");
+function copyText(txt,msgEl,ok){
+  const done=()=>{if(msgEl)msgEl.textContent=ok};
+  try{navigator.clipboard.writeText(txt).then(done,fallback)}catch(e){fallback()}
+  function fallback(){const ta=document.createElement("textarea");ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand("copy");done()}catch(e){if(msgEl)msgEl.textContent="No se pudo copiar."}ta.remove()}
+}
+
+/* ---------- rep detector (for continuous streams) ---------- */
+function makeDet(onRep){return{inRep:false,s:[],lastT:0,lastP:null,vs:0,
+  feedV(v,t){
+    const thr=0.08;
+    if(!this.inRep){if(v>thr){this.inRep=true;this.s=[[t,v]]}return}
+    this.s.push([t,v]);
+    if(v<thr*0.6){this.inRep=false;this.finish()}
+  },
+  feedP(p,t){ // p in meters, t in seconds
+    if(this.lastP!=null&&t>this.lastT){const raw=(p-this.lastP)/(t-this.lastT);this.vs=this.vs*0.6+raw*0.4;this.feedV(this.vs,t)}
+    this.lastP=p;this.lastT=t;
+  },
+  finish(){
+    const s=this.s;if(s.length<3)return;
+    let dist=0,peak=0;for(let i=1;i<s.length;i++){const dt=s[i][0]-s[i-1][0];dist+=(s[i][1]+s[i-1][1])/2*dt;peak=Math.max(peak,s[i][1])}
+    const dur=s[s.length-1][0]-s[0][0];
+    if(dist<0.08||dur<=0)return; // ignore tiny movements (<8 cm)
+    onRep({mean:dist/dur,peak:peak,range:dist*100});
+  }
+}}
+
+/* ---------- sensors (1 = principal, 2 = para comparar) ---------- */
+const FIELDS=["name","mode","ch","type","off","peak","scale","svc"];
+const DEF=[{name:"VBT",mode:"rep",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""},{name:"ADR",mode:"rep",ch:"",type:"u16le",off:0,peak:2,scale:1000,svc:""}];
+const sensors=[0,1].map(i=>{
+  const legacy=i===0?{mode:store.get("vbt.cMode",null),ch:store.get("vbt.cChar",null),type:store.get("vbt.cType",null),off:store.get("vbt.cOff",null),peak:store.get("vbt.cPeak",null),scale:store.get("vbt.cScale",null),svc:store.get("vbt.cSvc",null)}:{};
+  const cfg=Object.assign({},DEF[i]);Object.keys(legacy).forEach(k=>{if(legacy[k]!=null)cfg[k]=legacy[k]});
+  Object.assign(cfg,store.get("vbt.s"+i,{}));
+  return{i,cfg,device:null,connected:false,msg:"",chars:"",det:makeDet(r=>sensorRep(i,r))};
+});
+const saveSensor=s=>store.set("vbt.s"+s.i,s.cfg);
+let cmpOn=store.get("vbt.cmp",false);$("cmpOn").checked=cmpOn;
+$("cmpOn").addEventListener("change",()=>{cmpOn=$("cmpOn").checked;store.set("vbt.cmp",cmpOn);renderSensors();renderSet()});
+const sName=i=>sensors[i].cfg.name||("Sensor "+(i+1));
+
+function sensorRep(i,r){
+  r.t=performance.now()/1000;
+  if(i===0)addRep(r);else addRep2(r);
+}
+
+const SEL_MODE=[["rep","Un resumen por repetición"],["vel","Velocidad continua"],["pos","Posición continua"]];
+const SEL_TYPE=[["u16le","Entero 16 bits (LE)"],["i16le","Entero 16 con signo (LE)"],["u16be","Entero 16 bits (BE)"],["i16be","Entero 16 con signo (BE)"],["u32le","Entero 32 bits (LE)"],["i32le","Entero 32 con signo (LE)"],["f32le","Decimal 32 bits (LE)"],["u8","Byte"],["ascii","Texto (ej. \"0.85\")"]];
+function renderSensors(){
+  const box=$("sensorCards");box.textContent="";
+  sensors.forEach(s=>{
+    if(s.i===1&&!cmpOn)return;
+    const c=document.createElement("div");c.className="help";c.style.maxWidth="none";
+    const h=document.createElement("div");h.className="row";h.style.justifyContent="space-between";h.style.alignItems="center";
+    const t=document.createElement("h2");t.textContent=(s.i===0?"Sensor 1 · principal":"Sensor 2 · para comparar");
+    const st=document.createElement("span");st.className="chip"+(s.connected?" on":"");st.innerHTML='<i class="dot"></i>';const stt=document.createElement("span");stt.textContent=s.connected?"Conectado: "+(s.device&&s.device.name||"sensor"):"Desconectado";st.appendChild(stt);
+    h.append(t,st);c.appendChild(h);
+    const row=document.createElement("div");row.className="row";row.style.marginTop="10px";
+    const b1=document.createElement("button");b1.className="btn primary";b1.textContent="Buscar sensor";b1.onclick=()=>connect(s);
+    const b2=document.createElement("button");b2.className="btn";b2.textContent="Desconectar";b2.onclick=()=>{try{s.device&&s.device.gatt.connected&&s.device.gatt.disconnect()}catch(e){}};
+    row.append(b1,b2);c.appendChild(row);
+    const m=document.createElement("p");m.className="muted";m.style.margin="8px 0 0";m.textContent=s.msg;c.appendChild(m);
+    const det=document.createElement("details");det.style.marginTop="10px";const sm=document.createElement("summary");sm.textContent="Lectura de datos (se ajusta una vez)";sm.style.cursor="pointer";sm.style.color="var(--muted)";det.appendChild(sm);
+    const g=document.createElement("div");g.className="grid2";g.style.marginTop="10px";
+    const mk=(lab,key,kind,opts)=>{const l=document.createElement("label");l.textContent=lab;let el;
+      if(kind==="select"){el=document.createElement("select");opts.forEach(([v,tx])=>{const o=document.createElement("option");o.value=v;o.textContent=tx;el.appendChild(o)})}
+      else{el=document.createElement("input");el.type=kind;if(kind==="number"){el.step="any";el.min="0"}}
+      el.id="s"+s.i+"-"+key;el.value=s.cfg[key]==null?"":s.cfg[key];
+      el.onchange=()=>{s.cfg[key]=kind==="number"?(+el.value||0):el.value.trim();saveSensor(s);if(key==="name")renderSet()};
+      l.appendChild(el);g.appendChild(l)};
+    mk("Nombre","name","text");mk("Qué manda el sensor","mode","select",SEL_MODE);mk("Canal (UUID, opcional)","ch","text");
+    mk("Formato del número","type","select",SEL_TYPE);mk("Posición del dato (byte)","off","number");mk("Posición del pico (byte)","peak","number");
+    mk("Dividir por","scale","number");mk("Servicio extra (UUID)","svc","text");
+    det.appendChild(g);
+    const ch=document.createElement("p");ch.className="chars";ch.style.margin="10px 0 0";ch.textContent="Servicios encontrados: "+(s.chars||"ninguno todavía.");det.appendChild(ch);
+    c.appendChild(det);box.appendChild(c);
+  });
+}
+
+/* ---------- simulator ---------- */
+let simBusy=false;
+function simRep(det,target,range,t0,hz,done){
+  const dur=range/target,steps=Math.round(dur*hz);let i=0;
+  const id=setInterval(()=>{const t=t0+i/hz;
+    if(i<=steps){const x=i/steps;det.feedV(target*Math.PI/2*Math.sin(Math.PI*x)+0.02,t)}else{det.feedV(0,t);clearInterval(id);done&&done()}
+    i++},1000/hz);
+}
+$("sim").onclick=()=>{
+  if(simBusy)return;simBusy=true;
+  const n=isExample?0:reps.length,base=0.85+Math.random()*0.05,target=base*Math.pow(0.95,n)*(0.97+Math.random()*0.06);
+  const range=0.5+Math.random()*0.05,t0=performance.now()/1000;
+  simRep(sensors[0].det,target,range,t0,50,()=>{simBusy=false});
+  if(cmpOn)simRep(sensors[1].det,target*(1.02+(Math.random()-0.5)*0.06),range*(1+(Math.random()-0.5)*0.04),t0,50);
+};
+
+function readNum(dv,type,off){
+  try{switch(type){
+    case"u8":return dv.getUint8(off);case"u16le":return dv.getUint16(off,true);case"i16le":return dv.getInt16(off,true);
+    case"u16be":return dv.getUint16(off,false);case"i16be":return dv.getInt16(off,false);case"u32le":return dv.getUint32(off,true);
+    case"i32le":return dv.getInt32(off,true);case"f32le":return dv.getFloat32(off,true);
+    case"ascii":{const s=new TextDecoder().decode(new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength));const m=s.match(/-?\d+(?:[.,]\d+)?/g);if(!m)return NaN;const k=Math.min(off,m.length-1);return parseFloat(m[k].replace(",","."))}
+  }}catch(e){return NaN}return NaN;
+}
+
+/* ---------- raw log ---------- */
+let logLines=[];
+function log(s){const ts=new Date().toLocaleTimeString("es",{hour12:false})+"."+String(Date.now()%1000).padStart(3,"0");logLines.push(ts+"  "+s);if(logLines.length>800)logLines.shift();const el=$("log");el.textContent=logLines.join("\n");el.scrollTop=el.scrollHeight}
+$("clearLog").onclick=()=>{logLines=[];$("log").textContent="(vacío)"};
+$("copyLog").onclick=()=>copyText(logLines.join("\n")||"(vacío)",null,"");
+
+/* ---------- bluetooth ---------- */
+const KNOWN=[0xffe0,0xfff0,0xffb0,0xffd0,0xfee7,0xae00,0xae30,0x1800,0x180a,0x180f,0x181c,0x1816,0x1818,0x1826,
+ "6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000fe59-0000-1000-8000-00805f9b34fb"];
+function setStatus(){
+  const on=sensors.filter(s=>s.connected);
+  if(!on.length){$("status").className="chip demo";$("statusTxt").textContent="Modo prueba (sin sensor)";return}
+  $("status").className="chip on";$("statusTxt").textContent="Conectado: "+on.map(s=>sName(s.i)).join(" + ");
+}
+function svcList(s){const extra=String(s.cfg.svc||"").split(/[\s,;]+/).filter(Boolean).map(x=>x.toLowerCase());return KNOWN.concat(extra.map(x=>/^[0-9a-f]{4}$/.test(x)?parseInt(x,16):x))}
+async function connect(s){
+  const tag="S"+(s.i+1);
+  if(!navigator.bluetooth){s.msg="Este navegador no tiene Bluetooth. En el iPad abrí esta página con la app Bluefy (gratis en el App Store). En la compu, usá Chrome.";renderSensors();return}
+  try{
+    s.msg="Buscando…";renderSensors();
+    const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:svcList(s)});
+    s.device=dev;
+    dev.addEventListener("gattserverdisconnected",()=>{s.connected=false;s.msg="Se desconectó.";log(tag+" — desconectado —");setStatus();renderSensors()});
+    const srv=await dev.gatt.connect();
+    s.connected=true;setStatus();log(tag+" conectado a "+(dev.name||"(sin nombre)")+" id="+dev.id);
+    const services=await srv.getPrimaryServices();const found=[];
+    for(const sv of services){
+      let chars=[];try{chars=await sv.getCharacteristics()}catch(e){}
+      for(const c of chars){
+        const p=c.properties,props=["read","write","writeWithoutResponse","notify","indicate"].filter(k=>p[k]).join("/");
+        found.push(sv.uuid.slice(0,8)+" › "+c.uuid.slice(0,8)+" ("+props+")");log(tag+" servicio "+sv.uuid+"  canal "+c.uuid+"  ["+props+"]");
+        if(p.read){try{const v=await c.readValue();log(tag+"   lectura "+c.uuid.slice(4,8)+": "+hex(v))}catch(e){}}
+        if(p.notify||p.indicate){try{await c.startNotifications();c.addEventListener("characteristicvaluechanged",ev=>onPacket(s,c.uuid,ev.target.value))}catch(e){log(tag+"   no se pudo escuchar "+c.uuid+": "+e.message)}}
+      }
+    }
+    s.chars=found.join(" · ");
+    s.msg=found.length?"Listo. Hacé repeticiones y mirá el registro de abajo.":"Conectó, pero el sensor usa un servicio que la app todavía no conoce. Mandale el registro a Claude.";
+  }catch(e){s.msg=e.name==="NotFoundError"?"No elegiste ningún sensor.":e.name==="SecurityError"?"Esta vista no deja usar Bluetooth. Abrí la página directamente en Bluefy.":"Error: "+e.message}
+  renderSensors();
+}
+function hex(dv){return Array.from(new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)).map(b=>b.toString(16).padStart(2,"0")).join(" ")}
+function onPacket(s,uuid,dv){
+  const c=s.cfg;let txt="";try{txt=new TextDecoder().decode(new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)).replace(/[^\x20-\x7e]/g,".")}catch(e){}
+  log("S"+(s.i+1)+" "+uuid.slice(4,8)+"  "+hex(dv)+"   |"+txt+"|");
+  if(c.ch&&!uuid.toLowerCase().includes(String(c.ch).toLowerCase()))return;
+  const sc=+c.scale||1,v=readNum(dv,c.type,+c.off||0)/sc;if(isNaN(v))return;
+  const t=performance.now()/1000;
+  if(c.mode==="rep"){const pk=readNum(dv,c.type,+c.peak||0)/sc;sensorRep(s.i,{mean:v,peak:isNaN(pk)?null:pk,range:null})}
+  else if(c.mode==="vel")s.det.feedV(v,t);
+  else s.det.feedP(v,t);
+}
+renderSensors();
+
+/* keep the screen on during a session */
+async function wake(){try{if(navigator.wakeLock)await navigator.wakeLock.request("screen")}catch(e){}}
+document.addEventListener("click",wake,{once:true});
+
+fillTrainSelects();
+renderSet();
+{const lt=store.get("vbt.tab","t-train");if(lt!=="t-train"&&$(lt))showTab(lt)}
+})();
+</script>
+
+</body>
+</html>
