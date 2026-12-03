@@ -575,37 +575,54 @@ $("clearLog").onclick=()=>{logLines=[];$("log").textContent="(vacío)"};
 $("copyLog").onclick=()=>copyText(logLines.join("\n")||"(vacío)",null,"");
 
 /* ---------- bluetooth ---------- */
-const KNOWN=[0xffe0,0xfff0,0xffb0,0xffd0,0xfee7,0xae00,0xae30,0x1800,0x180a,0x180f,0x181c,0x1816,0x1818,0x1826,
- "6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000fe59-0000-1000-8000-00805f9b34fb"];
+const full=x=>typeof x==="number"?("0000"+x.toString(16).padStart(4,"0")+"-0000-1000-8000-00805f9b34fb"):String(x).toLowerCase();
+const KNOWN=[0xffe0,0xfff0,0xffb0,0xffd0,0xfee7,0xae00,0xae30,0x181c,0x1816,0x1818,0x1826,0x180d,0xfe95,0xfeaa,0xff00,0xff10,0xffc0,
+ "6e400001-b5a3-f393-e0a9-e50e24dcca9e","49535343-fe7d-4ae5-8fa9-9fafd205e455","0000fe59-0000-1000-8000-00805f9b34fb","0783b03e-8535-b5a0-7140-a304d2495cb7"].map(full);
 function setStatus(){
   const on=sensors.filter(s=>s.connected);
   if(!on.length){$("status").className="chip demo";$("statusTxt").textContent="Modo prueba (sin sensor)";return}
   $("status").className="chip on";$("statusTxt").textContent="Conectado: "+on.map(s=>sName(s.i)).join(" + ");
 }
-function svcList(s){const extra=String(s.cfg.svc||"").split(/[\s,;]+/).filter(Boolean).map(x=>x.toLowerCase());return KNOWN.concat(extra.map(x=>/^[0-9a-f]{4}$/.test(x)?parseInt(x,16):x))}
+function svcList(s){const extra=String(s.cfg.svc||"").split(/[\s,;]+/).filter(Boolean).map(x=>x.toLowerCase());return KNOWN.concat(extra.map(x=>/^[0-9a-f]{4}$/.test(x)?full(parseInt(x,16)):x))}
+const errTxt=e=>{if(e==null)return"sin detalle";if(typeof e==="string")return e;return[(e.name||""),(e.message||""),(e.code!=null?"código "+e.code:"")].filter(Boolean).join(" · ")||String(e)};
 async function connect(s){
-  const tag="S"+(s.i+1);
+  const tag="S"+(s.i+1);let step="buscar el sensor";
   if(!navigator.bluetooth){s.msg="Este navegador no tiene Bluetooth. En el iPad abrí esta página con la app Bluefy (gratis en el App Store). En la compu, usá Chrome.";renderSensors();return}
   try{
     s.msg="Buscando…";renderSensors();
-    const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:svcList(s)});
-    s.device=dev;
+    let dev;
+    try{dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:svcList(s)})}
+    catch(e){
+      if(e&&e.name==="NotFoundError")throw e;
+      log(tag+" búsqueda con lista de servicios falló ("+errTxt(e)+"), pruebo sin lista");
+      dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true});
+    }
+    s.device=dev;log(tag+" elegido: "+(dev.name||"(sin nombre)")+" id="+dev.id);
     dev.addEventListener("gattserverdisconnected",()=>{s.connected=false;s.msg="Se desconectó.";log(tag+" — desconectado —");setStatus();renderSensors()});
+    step="conectar";s.msg="Conectando con "+(dev.name||"el sensor")+"…";renderSensors();
     const srv=await dev.gatt.connect();
-    s.connected=true;setStatus();log(tag+" conectado a "+(dev.name||"(sin nombre)")+" id="+dev.id);
-    const services=await srv.getPrimaryServices();const found=[];
+    s.connected=true;setStatus();log(tag+" conectado");
+    step="leer los servicios";
+    let services=[];
+    try{services=await srv.getPrimaryServices()}catch(e){log(tag+" lista completa de servicios falló ("+errTxt(e)+"), pruebo uno por uno")}
+    if(!services.length){for(const u of svcList(s)){try{services.push(await srv.getPrimaryService(u))}catch(e){}}}
+    const found=[];
     for(const sv of services){
-      let chars=[];try{chars=await sv.getCharacteristics()}catch(e){}
+      log(tag+" servicio "+sv.uuid);
+      let chars=[];try{chars=await sv.getCharacteristics()}catch(e){log(tag+"   no pude leer canales: "+errTxt(e))}
       for(const c of chars){
         const p=c.properties,props=["read","write","writeWithoutResponse","notify","indicate"].filter(k=>p[k]).join("/");
-        found.push(sv.uuid.slice(0,8)+" › "+c.uuid.slice(0,8)+" ("+props+")");log(tag+" servicio "+sv.uuid+"  canal "+c.uuid+"  ["+props+"]");
+        found.push(sv.uuid.slice(0,8)+" › "+c.uuid.slice(0,8)+" ("+props+")");log(tag+"   canal "+c.uuid+"  ["+props+"]");
         if(p.read){try{const v=await c.readValue();log(tag+"   lectura "+c.uuid.slice(4,8)+": "+hex(v))}catch(e){}}
-        if(p.notify||p.indicate){try{await c.startNotifications();c.addEventListener("characteristicvaluechanged",ev=>onPacket(s,c.uuid,ev.target.value))}catch(e){log(tag+"   no se pudo escuchar "+c.uuid+": "+e.message)}}
+        if(p.notify||p.indicate){try{c.addEventListener("characteristicvaluechanged",ev=>onPacket(s,c.uuid,ev.target.value));await c.startNotifications();log(tag+"   escuchando "+c.uuid.slice(4,8))}catch(e){log(tag+"   no se pudo escuchar "+c.uuid+": "+errTxt(e))}}
       }
     }
     s.chars=found.join(" · ");
-    s.msg=found.length?"Listo. Hacé repeticiones y mirá el registro de abajo.":"Conectó, pero el sensor usa un servicio que la app todavía no conoce. Mandale el registro a Claude.";
-  }catch(e){s.msg=e.name==="NotFoundError"?"No elegiste ningún sensor.":e.name==="SecurityError"?"Esta vista no deja usar Bluetooth. Abrí la página directamente en Bluefy.":"Error: "+e.message}
+    s.msg=found.length?"Listo. Hacé repeticiones y mirá el registro de abajo.":"Conectó, pero el sensor usa un servicio que la app todavía no conoce. Copiá el registro y mandáselo a Claude.";
+  }catch(e){
+    log(tag+" ERROR al "+step+": "+errTxt(e));
+    s.msg=e&&e.name==="NotFoundError"?"No elegiste ningún sensor (o no apareció en la lista).":e&&e.name==="SecurityError"?"Esta vista no deja usar Bluetooth. Abrí la página directamente en Bluefy.":"Falló al "+step+": "+errTxt(e)+". Copiá el registro de abajo y mandáselo a Claude.";
+  }
   renderSensors();
 }
 function hex(dv){return Array.from(new Uint8Array(dv.buffer,dv.byteOffset,dv.byteLength)).map(b=>b.toString(16).padStart(2,"0")).join(" ")}
